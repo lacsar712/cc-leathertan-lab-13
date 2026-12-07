@@ -16,8 +16,44 @@
       <p id="session-banner" class="muted">加载会话…</p>
     </header>
     <div id="flash-bar" class="flash hidden"></div>
+
+    <section class="card" id="card-ship-book">
+      <div class="card-head">
+        <h2>证印离厂册 · 出库条台账（离厂戳不揭）</h2>
+        <button type="button" id="btn-book-refresh" class="mini-btn">刷新离厂册</button>
+      </div>
+      <p class="muted">装车交接完成即烙「离厂封存」：ship_book 是离厂状态唯一权威，封存由头同步写入证印详情；系统不提供任何揭戳/解封入口。</p>
+      <div id="ship-book-table"></div>
+    </section>
+
+    <section class="card" id="card-seal">
+      <div class="card-head"><h2>烙离厂封存 · 封存由头写证印详情</h2><span class="chip seal">装车交接动作</span></div>
+      <form id="seal-form" class="grid-form" data-write-only>
+        <label>ship_no 出库条号<input name="ship_no" type="text" value="SHIP-LT13-03" required /></label>
+        <label>cert_no 证印号<input name="cert_no" type="text" value="CERT-LT13-03" required /></label>
+        <label>drum_no 转鼓号<input name="drum_no" type="text" value="DRUM-LT13-03" /></label>
+        <label>hide_lot 皮批号<input name="hide_lot" type="text" value="HIDE-LT13-03" /></label>
+        <label>pallet_no 托盘号<input name="pallet_no" type="text" value="PALLET-LT13-03" /></label>
+        <label style="grid-column:1/-1">seal_reason 封存由头
+          <textarea name="seal_reason" rows="2">三号托盘 PALLET-LT13-03 装车交接完成，八表血缘定格；离厂批次禁回指练习档，离厂戳不揭</textarea>
+        </label>
+        <button type="submit" data-write-only>核验证印并烙封存</button>
+      </form>
+    </section>
+
+    <section class="card" id="card-bloodline">
+      <div class="card-head"><h2>离厂戳边 ↔ 批档跨表账实联查（同源血缘集合）</h2><span class="chip ok">教练轨不混入</span></div>
+      <div class="row">
+        <label style="flex:1;min-width:260px">锚点（出库条 / 证印 / 转鼓 / 皮批 / 托盘任一）
+          <input id="bl-ref" type="text" value="SHIP-LT13-03" placeholder="SHIP-LT13-03 / CERT-LT13-03 / PALLET-LT13-03" />
+        </label>
+        <button type="button" id="btn-bloodline">联查血缘</button>
+      </div>
+      <div id="bloodline-out" style="margin-top:10px"><p class="muted">输入锚点后联查八表血缘集合。</p></div>
+    </section>
+
     <section class="card">
-      <div class="card-head"><h2>在仓数据</h2><button type="button" id="btn-refresh">刷新</button></div>
+      <div class="card-head"><h2>在仓数据（出厂鞣制签）</h2><button type="button" id="btn-refresh">刷新</button></div>
       <div id="data-table"></div>
     </section>
     <section class="card">

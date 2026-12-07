@@ -16,8 +16,21 @@
       <p id="session-banner" class="muted">加载会话…</p>
     </header>
     <div id="flash-bar" class="flash hidden"></div>
+
+    <section class="card" id="card-review-drawer">
+      <div class="card-head"><h2>浸酸复审抽屉 · 绑离厂定格 / 练习档隔离</h2><span class="chip warn">假绿分立</span></div>
+      <p class="muted">抽屉只绑定离厂批血缘中的定格酸档：复审确认只出绿 attestation、不改封存状态；教练练习档进隔离桶展示，但永不可动酸绿（后端 B 源服务独立裁决）。</p>
+      <div class="row">
+        <label style="flex:1;min-width:260px">离厂锚点（出库条 / 皮批号 / 酸档号）
+          <input id="review-ref" type="text" value="SHIP-LT13-03" placeholder="SHIP-LT13-03 / HIDE-LT13-03 / PICK-LT13-03" />
+        </label>
+        <button type="button" id="btn-review-load">拉开复审抽屉</button>
+      </div>
+      <div id="review-drawer" style="margin-top:10px"><p class="muted">抽屉加载中…</p></div>
+    </section>
+
     <section class="card">
-      <div class="card-head"><h2>在仓数据</h2><button type="button" id="btn-refresh">刷新</button></div>
+      <div class="card-head"><h2>在仓数据（官方浸酸主档 · 教练轨已过滤）</h2><button type="button" id="btn-refresh">刷新</button></div>
       <div id="data-table"></div>
     </section>
     <section class="card">

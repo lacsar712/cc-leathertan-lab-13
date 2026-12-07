@@ -16,8 +16,51 @@
       <p id="session-banner" class="muted">加载会话…</p>
     </header>
     <div id="flash-bar" class="flash hidden"></div>
+
+    <section class="card" id="card-scan">
+      <div class="card-head"><h2>浸灰练习屏 · 教练扫码闸</h2><span class="chip warn">leathertan-13</span></div>
+      <p class="muted">装车交接已完成、离厂册已烙封存：扫教练练习徽、离厂锚点（出库条/皮批/浸灰号）一律红灯且不放行回拨；只有现行在制官方浸灰批亮绿灯。</p>
+      <div class="row">
+        <label style="flex:1;min-width:260px">扫码 / 输入码
+          <input id="scan-code" type="text" value="COACH-LIME-03" placeholder="COACH-LIME-03 / SHIP-LT13-03 / LIME-LT13-03 / LIME-ACTIVE-OK" />
+        </label>
+        <button type="button" id="btn-scan">扫码核验</button>
+      </div>
+      <div id="scan-out" style="margin-top:10px"><p class="muted">输入码后点「扫码核验」（页面载入会自动核验默认教练徽）。</p></div>
+    </section>
+
+    <section class="card" id="card-coach-wish">
+      <div class="card-head"><h2>离厂后拨教练档 · 练习心愿旁路账册（形态乙）</h2><span class="chip ok">双写意图包 + 账册 · 不立项主浸灰档</span></div>
+      <p class="muted">教练练习心愿的唯一合法落点：写入 coach_intent 双轨意图包与 coach_ledger 只追加流水，并锚定已离厂封存批的血缘定格；主浸灰档仍绑离厂定格，练习意图禁止蹭现行读轨。</p>
+      <form id="coach-wish-form" class="grid-form" data-write-only>
+        <label>pallet_no 同托盘<input name="pallet_no" type="text" value="PALLET-LT13-03" required /></label>
+        <label>shipped_ref 离厂锚点<input name="shipped_ref" type="text" value="SHIP-LT13-03" required /></label>
+        <label>coach_badge 教练练习徽<input name="coach_badge" type="text" value="COACH-LIME-03" required /></label>
+        <label>process 练习工序
+          <select name="process">
+            <option value="limes">limes · 浸灰练习</option>
+            <option value="pickles">pickles · 浸酸练习</option>
+          </select>
+        </label>
+        <label style="grid-column:1/-1">wish 练习心愿<input name="wish" type="text" value="离厂后拨教练档：三号托盘浸灰练习（仅入旁路账册，不改离厂定格）" /></label>
+        <button type="submit" data-write-only>写入旁路账册（双写）</button>
+      </form>
+    </section>
+
+    <section class="card" id="card-coach-packages">
+      <div class="card-head">
+        <h2>教练意图包 / 旁路流水（独立只读轨）</h2>
+        <div class="toolbar" style="margin:0">
+          <button type="button" id="btn-coach-refresh" class="mini-btn">刷新意图包</button>
+        </div>
+      </div>
+      <div id="coach-packages-table"></div>
+      <h3 class="section-sub">coach_ledger 旁路账册 · 最近流水</h3>
+      <div id="coach-ledger-table"></div>
+    </section>
+
     <section class="card">
-      <div class="card-head"><h2>在仓数据</h2><button type="button" id="btn-refresh">刷新</button></div>
+      <div class="card-head"><h2>在仓数据（官方浸灰主档 · 教练轨已过滤）</h2><button type="button" id="btn-refresh">刷新</button></div>
       <div id="data-table"></div>
     </section>
     <section class="card">

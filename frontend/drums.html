@@ -16,6 +16,19 @@
       <p id="session-banner" class="muted">加载会话…</p>
     </header>
     <div id="flash-bar" class="flash hidden"></div>
+
+    <section class="card" id="card-drum-blood">
+      <div class="card-head"><h2>鞣制转鼓 · 离厂批血缘只读面板</h2><span class="chip warn">状态冻结 · 禁改写</span></div>
+      <p class="muted">离厂后又拨教练档时，转鼓只认离厂批血缘集合：DRUM-LT13-03 定格行只读，教练练习轨永不进入；任何对离厂批转鼓的新增/改态都被 drums 服务拒绝。</p>
+      <div class="row">
+        <label style="flex:1;min-width:260px">鼓号 / 皮批 / 出库条 / 证印锚点
+          <input id="drum-bl-ref" type="text" value="DRUM-LT13-03" placeholder="DRUM-LT13-03 / HIDE-LT13-03 / SHIP-LT13-03" />
+        </label>
+        <button type="button" id="btn-drum-bl">查离厂血缘</button>
+      </div>
+      <div id="drum-bl-out" style="margin-top:10px"><p class="muted">输入鼓号后联查离厂批跨表血缘。</p></div>
+    </section>
+
     <section class="card">
       <div class="card-head"><h2>在仓数据</h2><button type="button" id="btn-refresh">刷新</button></div>
       <div id="data-table"></div>

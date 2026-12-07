@@ -31,13 +31,47 @@ window.LT = {
     if (!me || !me.user) { location.href = "/login"; return; }
     const banner = document.getElementById("session-banner");
     if (banner) banner.textContent = me.user.username + " · " + me.user.role + (title ? " · " + title : "");
-    if (me.user.role !== "dispatcher") {
+    LT.role = me.user.role || "observer";
+    if (LT.role !== "dispatcher") {
       document.querySelectorAll("[data-write-only]").forEach((el) => {
         el.style.opacity = .5;
-        el.querySelectorAll("input,button,select").forEach(i => i.disabled = true);
+        el.querySelectorAll("input,button,select,textarea").forEach(i => i.disabled = true);
       });
     }
     this.renderChainHint();
+  },
+  role: "",
+  esc(v) {
+    return String(v === null || v === undefined ? "" : v).replace(/[&<>"']/g, (c) => (
+      { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]
+    ));
+  },
+  /** leathertan-13：离厂批血缘集合同源渲染（证印册页 / 转鼓页共用）。 */
+  renderBloodline(el, bl) {
+    if (!el) return;
+    bl = bl || {};
+    const a = bl.anchors || {};
+    const tables = Object.entries(bl.rows || {});
+    const anchorKv = [
+      ["出库条 ship_no", a.ship_no], ["证印 cert_no", a.cert_no],
+      ["转鼓 drum_no", a.drum_no], ["皮批 hide_lot", a.hide_lot], ["托盘 pallet_no", a.pallet_no]
+    ].map(([k, v]) => `<span>${k}：<b>${this.esc(v || "—")}</b></span>`).join("");
+    const counts = tables.map(([t, rs]) =>
+      `<span class="chip ${rs && rs.length ? "ok" : "warn"}">${this.esc(t)} · ${(rs || []).length} 行</span>`).join(" ");
+    el.innerHTML =
+      `<div class="kv">${anchorKv}</div>` +
+      `<p><span class="chip ${bl.sealed ? "ok" : "warn"}">${bl.sealed ? "已命中离厂封存册" : "未命中离厂册（跨表联查）"}</span> ` +
+      `<span class="muted">${this.esc(bl.note || "")}</span></p>` +
+      `<div class="bl-counts" style="margin:8px 0;display:flex;flex-wrap:wrap;gap:6px">${counts}</div>` +
+      tables.filter(([, rs]) => rs && rs.length).map(([t, rs]) =>
+        `<details open style="margin:8px 0"><summary class="section-sub" style="cursor:pointer">${this.esc(t)}（${rs.length} 行 · 只读定格）</summary><div id="bl-table-${this.esc(t)}"></div></details>`
+      ).join("");
+    tables.forEach(([t, rs]) => {
+      if (rs && rs.length) {
+        this.renderTable(document.getElementById("bl-table-" + t), rs,
+          ["id", "status", "track", "note"]);
+      }
+    });
   },
   renderChainHint() {
     const box = document.getElementById("triage-hint");

@@ -36,6 +36,17 @@ def create_item(payload: dict[str, Any], actor: str) -> dict[str, Any]:
     data["created_at"] = now_iso()
     data["updated_at"] = now_iso()
     data["actor"] = actor or data.get("actor") or "system"
+    # leathertan-13：转鼓只读离厂批血缘；教练练习档不得入转鼓主档
+    from services import ship_ledger
+    if str(data.get("track") or "official") == "coach" or \
+            ship_ledger.is_coach_marker(data.get("drum_no"), data.get("hide_lot"), data.get("note")):
+        raise ValueError("教练练习档不得写入鞣制转鼓主档（练习只入教练旁路账册）")
+    sealed_ship = ship_ledger.resolve_shipment(data.get("hide_lot") or "") or \
+        ship_ledger.resolve_shipment(data.get("drum_no") or "")
+    if sealed_ship is not None:
+        raise ValueError(
+            f"离厂批次 {sealed_ship['ship_no']} 的转鼓血缘已定格（只读），"
+            "禁对离厂批转鼓新增/改写")
     cols = ['drum_no', 'hide_lot', 'chrome_pct', 'status', 'note', 'actor', 'created_at', 'updated_at']
     values = [data.get(c) for c in cols]
     ph = ", ".join("?" for _ in cols)
@@ -61,6 +72,16 @@ def update_status(item_id: int, status: str, actor: str) -> dict[str, Any]:
     old = get_item(item_id)
     if not old:
         raise ValueError("记录不存在")
+    from services import ship_ledger
+    if str(old.get("track") or "official") == "coach" or \
+            ship_ledger.is_coach_marker(old.get("drum_no"), old.get("hide_lot"), old.get("note")):
+        raise ValueError("教练练习档不得推进鞣制转鼓状态")
+    sealed_ship = ship_ledger.resolve_shipment(old.get("drum_no") or "") or \
+        ship_ledger.resolve_shipment(old.get("hide_lot") or "")
+    if sealed_ship is not None:
+        raise ValueError(
+            f"转鼓只读离厂批血缘：{sealed_ship['ship_no']}（{old.get('drum_no')}）"
+            "已离厂封存，转鼓状态冻结，禁止改写")
     with connect() as conn:
         conn.execute(
             "UPDATE tan_drum SET status=?, updated_at=? WHERE id=?",

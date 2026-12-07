@@ -9,8 +9,104 @@ from db import audit, connect, now_iso
 
 def list_items(limit: int = 200) -> list[dict[str, Any]]:
     with connect() as conn:
-        rows = conn.execute("SELECT * FROM lime_unhair ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+        rows = conn.execute(
+            "SELECT * FROM lime_unhair WHERE COALESCE(track,'official') <> 'coach' "
+            "ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
     return [dict(r) for r in rows]
+
+
+def _assert_official_lime_write_allowed(data: dict[str, Any]) -> None:
+    """A 源门闩（浸灰服务独立守护）：教练练习不立项、离厂批回指必拒。"""
+    from services import ship_ledger
+
+    track = str(data.get("track") or "official")
+    lime_no = str(data.get("lime_no") or "")
+    hide_lot = str(data.get("hide_lot") or "")
+    note = str(data.get("note") or "")
+    # 1) 主 invariant：指向已离厂封存血缘的皮批/浸灰号 → 同事务拒写（主档绑离厂定格，
+    #    即使文案夹带"教练档"字样，也以封存血缘裁决为准，消息须烙"离厂封存"）
+    ship = ship_ledger.resolve_shipment(hide_lot) or ship_ledger.resolve_shipment(lime_no)
+    if ship is not None:
+        raise ValueError(
+            f"离厂批次 {ship['ship_no']} 已烙离厂封存，主浸灰档绑离厂定格，"
+            f"禁回指练习档/重写（封存由头：{ship['seal_reason']}）")
+    # 2) 未锚定封存批：显式教练轨或教练徽号痕迹 → 练习心愿只准走 coach_svc 旁路账册
+    if track == "coach" or ship_ledger.is_coach_marker(lime_no, hide_lot, note):
+        raise ValueError(
+            "教练练习徽不立项：练习心愿只能写入教练旁路账册（/api/coach/wish），"
+            "主浸灰档拒写；离厂后练习意图禁止蹭现行读轨")
+
+
+def scan_gate(code: str, session_id: str = "") -> dict[str, Any]:
+    """浸灰大屏扫码闸：绿=现行在制官方浸灰批可过；其余（教练徽/离厂锚/未知）一律红。"""
+    from services import coach_svc, ship_ledger
+
+    code = str(code or "").strip()
+    base: dict[str, Any] = {
+        "code": code, "green": False, "light": "red", "track": "unknown",
+        "blocked": True, "reason": "未识别批号：扫码闸默认红灯，不允许凭模糊引用放行",
+        "shipment": None, "lime": None, "coach": None,
+        "actions": {"official_write": "denied", "coach_wish": "coach_track_only"},
+        "session_id": session_id,
+    }
+    if not code:
+        return base
+
+    coach = coach_svc.find_intent_by_badge(code)
+    if coach is not None:
+        base.update({
+            "track": "coach_archive", "green": False, "light": "red", "blocked": True,
+            "coach": coach,
+            "reason": f"教练练习徽 {coach['coach_badge']}（意图包 {coach['intent_no']}，"
+                      f"状态 {coach['state']}）属旁路教练轨、沉只读归档层，"
+                      "不点亮现行浸灰扫码闸绿灯；练习心愿请走 /api/coach/wish",
+        })
+        return base
+
+    ship = ship_ledger.resolve_shipment(code)
+    if ship is not None:
+        bl = ship_ledger.bloodline(ship["ship_no"])
+        lime_rows = [r for r in bl["rows"].get("lime_unhair", [])
+                      if r.get("hide_lot") == ship.get("hide_lot")]
+        frozen = lime_rows[0] if lime_rows else None
+        base.update({
+            "track": "shipped_frozen", "green": False, "light": "red", "blocked": True,
+            "shipment": ship, "lime": frozen,
+            "reason": f"离厂批次 {ship['ship_no']}（托盘 {ship.get('pallet_no') or '-'}）"
+                      f"已{ship['status']}，浸灰档 {frozen['lime_no'] if frozen else '-'} "
+                      f"绑离厂定格，扫码闸不放行回拨/重写；封存由头：{ship['seal_reason']}",
+        })
+        return base
+
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT * FROM lime_unhair WHERE lime_no=? OR hide_lot=? "
+            "ORDER BY id DESC LIMIT 1", (code, code)).fetchone()
+    if row is not None:
+        lime = dict(row)
+        if str(lime.get("track") or "official") == "coach" or \
+                ship_ledger.is_coach_marker(lime.get("lime_no"), lime.get("hide_lot"), lime.get("note")):
+            base.update({
+                "track": "coach_archive", "lime": lime,
+                "reason": f"{lime['lime_no']} 带教练练习轨标记，已隔离出浸灰现行读轨，扫码红灯",
+            })
+            return base
+        if str(lime.get("status")) in ship_ledger.FROZEN_STATUSES:
+            base.update({
+                "track": "shipped_frozen", "lime": lime,
+                "reason": f"浸灰档 {lime['lime_no']} 状态 {lime['status']} 已定格，扫码红灯",
+            })
+            return base
+        base.update({
+            "green": True, "light": "green", "track": "official", "blocked": False,
+            "lime": lime,
+            "reason": f"现行在制浸灰档 {lime['lime_no']}（皮批 {lime['hide_lot']}，"
+                      f"状态 {lime['status']}）扫码放行",
+            "actions": {"official_write": "allowed", "coach_wish": "coach_track_only"},
+        })
+        return base
+
+    return base
 
 
 def get_item(item_id: int) -> dict[str, Any] | None:
@@ -36,6 +132,7 @@ def create_item(payload: dict[str, Any], actor: str) -> dict[str, Any]:
     data["created_at"] = now_iso()
     data["updated_at"] = now_iso()
     data["actor"] = actor or data.get("actor") or "system"
+    _assert_official_lime_write_allowed(data)
     cols = ['lime_no', 'hide_lot', 'lime_pct', 'status', 'note', 'actor', 'created_at', 'updated_at']
     values = [data.get(c) for c in cols]
     ph = ", ".join("?" for _ in cols)
@@ -61,6 +158,16 @@ def update_status(item_id: int, status: str, actor: str) -> dict[str, Any]:
     old = get_item(item_id)
     if not old:
         raise ValueError("记录不存在")
+    from services import ship_ledger
+    if str(old.get("track") or "official") == "coach" or \
+            ship_ledger.is_coach_marker(old.get("lime_no"), old.get("hide_lot"), old.get("note")):
+        raise ValueError("教练练习档不立项于主浸灰档，禁止推进其状态（练习意图只在教练旁路账册）")
+    sealed = ship_ledger.resolve_shipment(old.get("hide_lot") or "") or \
+        ship_ledger.resolve_shipment(old.get("lime_no") or "")
+    if sealed is not None:
+        raise ValueError(
+            f"离厂批次 {sealed['ship_no']} 已封存，浸灰定格 {old.get('lime_no')} 状态冻结，"
+            "离厂戳不揭，禁止改写")
     with connect() as conn:
         conn.execute(
             "UPDATE lime_unhair SET status=?, updated_at=? WHERE id=?",

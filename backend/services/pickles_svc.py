@@ -9,8 +9,117 @@ from db import audit, connect, now_iso
 
 def list_items(limit: int = 200) -> list[dict[str, Any]]:
     with connect() as conn:
-        rows = conn.execute("SELECT * FROM pickle_bath ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+        rows = conn.execute(
+            "SELECT * FROM pickle_bath WHERE COALESCE(track,'official') <> 'coach' "
+            "ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
     return [dict(r) for r in rows]
+
+
+def _classify_acid_row(row: dict[str, Any]) -> dict[str, Any]:
+    """判定一条酸档是否教练练习档（轨标记或徽号/文案痕迹）。"""
+    from services import ship_ledger
+    is_practice = (
+        str(row.get("track") or "official") == "coach"
+        or ship_ledger.is_coach_marker(
+            row.get("pickle_no"), row.get("hide_lot"), row.get("note"))
+    )
+    return {"is_practice": is_practice}
+
+
+def _assert_acid_reviewable(row: dict[str, Any]) -> None:
+    """B 源门闩（浸酸服务独立守护）：练习档禁止动酸绿。"""
+    cls = _classify_acid_row(row)
+    if cls["is_practice"]:
+        raise ValueError(
+            f"练习档 {row.get('pickle_no')}（{row.get('hide_lot')}）不属离厂批血缘，"
+            "浸酸复审抽屉不得误认练习档、不得对练习档动酸绿；"
+            "练习心愿只入教练旁路账册并沉只读归档层")
+
+
+def review_drawer(ref: str = "") -> dict[str, Any]:
+    """浸酸复审抽屉：以离厂批血缘集合为唯一绑定，练习档隔离展示且不可动。"""
+    from services import coach_svc, ship_ledger
+
+    ref = str(ref or "").strip()
+    ship = ship_ledger.resolve_shipment(ref)
+    bl = ship_ledger.bloodline(ship["ship_no"] if ship else ref)
+
+    frozen = None
+    if ship is not None:
+        acid_rows = [r for r in bl["rows"].get("pickle_bath", [])
+                     if r.get("hide_lot") == ship.get("hide_lot")]
+        if not acid_rows:
+            acid_rows = bl["rows"].get("pickle_bath", [])
+        frozen = acid_rows[0] if acid_rows else None
+        if frozen is not None:
+            frozen = dict(frozen)
+            frozen["frozen"] = True
+            frozen["actionable"] = True
+            frozen["green"] = str(frozen.get("status")) in ship_ledger.FROZEN_STATUSES
+
+    # 隔离桶：主酸表中带教练痕迹的行（旧误蹭数据）+ 教练轨酸工序意图包
+    practice_rows: list[dict[str, Any]] = []
+    with connect() as conn:
+        prows = conn.execute(
+            "SELECT * FROM pickle_bath WHERE COALESCE(track,'official')='coach' "
+            "OR pickle_no LIKE '%COACH%' OR hide_lot LIKE '%COACH%' "
+            "OR note LIKE '%教练练习%' OR note LIKE '%练习档%' "
+            "ORDER BY id DESC").fetchall()
+    for r in prows:
+        d = dict(r)
+        d["frozen"] = False
+        d["actionable"] = False
+        d["green"] = False
+        d["quarantine_reason"] = "教练练习档：不属离厂批血缘，复审抽屉只读隔离，禁动酸绿"
+        practice_rows.append(d)
+
+    practice_packages = [
+        p for p in coach_svc.list_packages(500)
+        if str(p.get("process") or "limes") in ("pickles", "acid", "浸酸")
+        or "酸" in str(p.get("wish") or "")
+    ]
+
+    return {
+        "ref": ref,
+        "shipment": ship,
+        "frozen": frozen,
+        "actionable_item_id": frozen["id"] if frozen else None,
+        "green": bool(frozen and frozen.get("green")),
+        "practice": practice_rows,
+        "practice_packages": practice_packages,
+        "read_track": "shipped_bloodline" if ship else "cross_table",
+        "rule": "浸酸仍绑离厂定格；练习档可展示在隔离桶但永不可动酸绿",
+    }
+
+
+def review_green(item_id: int, actor: str = "dispatcher") -> dict[str, Any]:
+    """浸酸复审「动酸绿」：
+
+    * 教练练习档 → 拒（B 源红修复核心）；
+    * 离厂封存血缘的定格酸档 → 只出复审 green  attestation，不改定格状态、不揭封；
+    * 普通在制酸档 → 正常推进到「已完成」（酸绿）。
+    """
+    from services import ship_ledger
+
+    row = get_item(item_id)
+    if not row:
+        raise ValueError("酸档记录不存在")
+    _assert_acid_reviewable(row)
+
+    ship = ship_ledger.resolve_shipment(row.get("hide_lot") or "") or \
+        ship_ledger.resolve_shipment(row.get("pickle_no") or "")
+    if ship is not None and str(row.get("status")) in ship_ledger.FROZEN_STATUSES:
+        audit("pickle_bath", item_id, "acid-review-green",
+              f"离厂定格浸酸复审确认绿（{ship['ship_no']}，状态保持 {row['status']}）", actor)
+        return {"item": row, "green": True, "frozen": True, "changed": False,
+                "ship_no": ship["ship_no"],
+                "message": "浸酸复审绑定离厂定格：确认为绿，封存状态不变"}
+
+    updated = update_status(item_id, "已完成", actor)
+    audit("pickle_bath", item_id, "acid-review-green",
+          f"普通在制浸酸复审转绿 {row.get('pickle_no')}", actor)
+    return {"item": updated, "green": True, "frozen": False, "changed": True,
+            "message": "浸酸复审通过，酸档转已完成（酸绿）"}
 
 
 def get_item(item_id: int) -> dict[str, Any] | None:
@@ -36,6 +145,17 @@ def create_item(payload: dict[str, Any], actor: str) -> dict[str, Any]:
     data["created_at"] = now_iso()
     data["updated_at"] = now_iso()
     data["actor"] = actor or data.get("actor") or "system"
+    from services import ship_ledger
+    if str(data.get("track") or "official") == "coach" or \
+            ship_ledger.is_coach_marker(data.get("pickle_no"), data.get("hide_lot"), data.get("note")):
+        raise ValueError(
+            "教练练习档不得写入正式浸酸主档：练习心愿走教练旁路账册（/api/coach/wish），"
+            "浸酸主档只绑离厂定格血缘")
+    sealed_ship = ship_ledger.resolve_shipment(data.get("hide_lot") or "") or \
+        ship_ledger.resolve_shipment(data.get("pickle_no") or "")
+    if sealed_ship is not None:
+        raise ValueError(
+            f"离厂批次 {sealed_ship['ship_no']} 浸酸档已绑离厂定格，禁新增/回指（离厂封存）")
     cols = ['pickle_no', 'hide_lot', 'ph', 'status', 'note', 'actor', 'created_at', 'updated_at']
     values = [data.get(c) for c in cols]
     ph = ", ".join("?" for _ in cols)
@@ -61,6 +181,14 @@ def update_status(item_id: int, status: str, actor: str) -> dict[str, Any]:
     old = get_item(item_id)
     if not old:
         raise ValueError("记录不存在")
+    _assert_acid_reviewable(old)
+    from services import ship_ledger
+    sealed = ship_ledger.resolve_shipment(old.get("hide_lot") or "") or \
+        ship_ledger.resolve_shipment(old.get("pickle_no") or "")
+    if sealed is not None and str(old.get("status")) in ship_ledger.FROZEN_STATUSES:
+        raise ValueError(
+            f"离厂批次 {sealed['ship_no']} 浸酸复审抽屉同烙离厂封存，"
+            f"定格档 {old.get('pickle_no')} 状态冻结；复审只出绿 attestation，不改状态")
     with connect() as conn:
         conn.execute(
             "UPDATE pickle_bath SET status=?, updated_at=? WHERE id=?",

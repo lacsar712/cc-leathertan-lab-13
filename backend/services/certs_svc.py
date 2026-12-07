@@ -61,6 +61,14 @@ def update_status(item_id: int, status: str, actor: str) -> dict[str, Any]:
     old = get_item(item_id)
     if not old:
         raise ValueError("记录不存在")
+    # leathertan-13：证印一旦随出库条烙离厂封存，离厂戳不揭、证印状态冻结
+    from services import ship_ledger
+    sealed_ship = ship_ledger.find_shipment(old.get("cert_no") or "")
+    if sealed_ship is not None:
+        raise ValueError(
+            f"离厂戳不揭：证印 {old.get('cert_no')} 已随出库条 {sealed_ship['ship_no']} "
+            f"烙「{sealed_ship['status']}」封存（由头：{sealed_ship['seal_reason']}），"
+            "证印详情与状态冻结，禁止回退/改写")
     with connect() as conn:
         conn.execute(
             "UPDATE tan_cert SET status=?, updated_at=? WHERE id=?",
